@@ -1,4 +1,4 @@
-# OceanDrive Prime 1.1: Bandaid ON
+# TableFlip 1.1
 
 > [!WARNING]
 > **Upgrading from an older Prime release? Build a fresh cache.** Close OceanDrive Prime and delete only the previous release's `cache` folder before launching 1.1. If you used a custom cache path, use that old path. Do not copy or point 1.1 at the old cache.
