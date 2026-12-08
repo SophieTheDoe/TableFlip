@@ -1,78 +1,73 @@
-[Download the latest release and setup guide](https://github.com/lewic03/Oceandrive-Prime/releases/latest)
+# OceanDrive Prime 1.1: Bandaid ON
 
-# Oceandrive Prime 1.0.1 — Quick Start
+> [!WARNING]
+> **Upgrading from an older Prime release? Build a fresh cache.** Close OceanDrive Prime and delete only the previous release's `cache` folder before launching 1.1. If you used a custom cache path, use that old path. Do not copy or point 1.1 at the old cache.
+>
+> Leave your `data` folder and saves untouched. Prime 1.1 creates a new cache in the runtime default location. The first launch may take longer; keep the new cache for subsequent launches.
 
-This ZIP contains the launcher source, not the game. It does not include the game executable or NVIDIA Streamline DLLs. Use it with your own compatible game files.
+Build from this source tree. No Git checkout or patch step is required. No game files, shaders, NVIDIA runtime files, prebuilt executables, saves, or caches are included.
 
-## 1. Extract the ZIP
+## Requirements
 
-Extract `OceanDrive-PrimeQuiet-Source-1.0.1.zip` to a folder you can write to, for example:
+- Windows x64 with a Direct3D 12, Shader Model 6.6 capable setup.
+- Rust via rustup (the included toolchain file selects 1.98.1), plus Visual Studio Build Tools with **Desktop development with C++** and a Windows SDK.
+- Your own compatible game files, outside this source folder.
+- The BCPack table is included as a separately permitted build input. No manual table setup is needed.
 
-```text
-C:\Games\Oceandrive-Prime
-```
+## Build
 
-Open PowerShell in the extracted `Oceandrive-Prime` folder.
+Extract the source archive and open PowerShell in the folder containing Cargo.toml. This Bandaid source still compiles NVIDIA Image Scaling 1.0.3 from local inputs. The ZIP must not contain those files. Run the separate setup script before Cargo; it downloads the two hash-checked NIS source files into the local build tree. Use -NisOnly to skip optional Streamline runtime files.
 
-## 2. Install build prerequisites
+    .\Install-NVIDIA.ps1 -NisOnly
+    cargo build --release --locked -p victory
+    if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+    .\Play-Prime11-BandaidON.ps1 -SourceDirectory . -Verify
 
-Install:
+Do not add diagnostic, profiler, or crash-capture features to the build command. Cargo writes the executable under target\release.
 
-- Git for Windows
-- Rust 1.98.1 (the repository's pinned toolchain)
-- Visual Studio C++ Build Tools with the Windows SDK
-- The .NET Framework C# compiler
+## NVIDIA: set the 1 GiB shader heap before first launch
 
-Then restore the pinned upstream build inputs and build the release launcher:
+Skip this step on AMD or Intel. The optional NVIDIA runtime installer does not change your driver profile.
 
-```powershell
-Set-Location 'C:\Games\Oceandrive-Prime'
-.\scripts\Get-UpstreamDependencies.ps1
-cargo build --release --locked -p victory
-```
+1. Finish building and close any running copies of OceanDrive. Open [NVIDIA Profile Inspector](https://github.com/Orbmu2k/nvidiaProfileInspector/releases) as administrator.
+2. Select or create an application profile for the `target\release\victory.exe` you just built. If `victory.exe` already belongs to a profile, inspect that profile before editing. Do not change the global profile or target the game executable. NVIDIA can match by executable name, so this may also affect other builds named `victory.exe`.
+3. Enable the display of unknown settings if needed. Find `0x001ABC0F`, set it to `0x40000000` (**1024 MiB / 1 GiB**), and click **Apply changes**. Reopen the profile and verify that the value persisted before launching. Do not change unrelated settings if you cannot find this ID.
 
-The first build can take a while. The resulting launcher is `target\release\victory.exe`.
+This is a stability workaround for `DXGI_ERROR_DEVICE_REMOVED (0x887A0005)`, not an FPS tweak or a guarantee against every GPU crash. To undo it, restore the prior value in the same application profile.
 
-## 3. Optional: install NVIDIA Streamline for DLSS
+## Launch
 
-Skip this step to run without NVIDIA Streamline. To enable DLSS, run this once from the extracted repository folder:
+    .\Play-Prime11-BandaidON.ps1 -SourceDirectory . -GameExe 'D:\path\to\your\game.exe'
 
-```powershell
-.\Install-NVIDIA.ps1
-```
+Series S is the only gameplay setting the launcher selects. Display, resolution, FPS cap, textures, upscaling, frame generation and Reflex follow the game and your own settings. The launcher does not force worker counts or High process priority. The release source keeps Bandaid copy clustering on internally; it is not a launch option. Debug/profiling features, frame capture, timing logs, stall logging and test helpers are not enabled by the release launcher.
 
-The installer downloads Streamline 2.14.16 from NVIDIA, checks the NVIDIA signatures on its DLLs, and puts the files in this checkout's `streamline\bin\x64` folder. Keep the extracted folder together; the launch script finds these files on later runs.
+### Optional tested improvement: dirty-range buffer uploads (#3900)
 
-## 4. Launch your game
+[PR #3900](https://github.com/larpcity/larp/pull/3900) uploads only the parts of a buffer that changed, instead of uploading the entire buffer every time. In our earlier Bandaid A/B test, buffer-object upload traffic fell from about 16.1 to 0.85 MB per frame. This is a tested improvement to upload traffic, not a guaranteed FPS gain or a fix for long pipeline stalls. It is **off by default** in 1.1.
 
-Set `$game` to the full path of your own `game_scarlett_master.exe`, then launch:
+No rebuild is needed. Open a fresh PowerShell window in the source folder after building. Replace the example game path with your own:
 
-```powershell
-$game = 'D:\YourGameFolder\game_scarlett_master.exe'
-.\scripts\play-ocean-drive.ps1 -Exe $game
-```
+    $game = 'D:\path\to\your\game.exe'
+    $env:VICTORY_BUFOBJ_DIRTY_UPLOAD = '1'
+    $env:VICTORY_LOG = 'off'
+    $env:RUST_LOG = 'off'
+    $env:VICTORY_STALL_S = '0'
+    if (Test-Path .\streamline\bin\x64\sl.interposer.dll) {
+        $env:VICTORY_STREAMLINE_DIR = (Resolve-Path .\streamline\bin\x64).Path
+    }
+    Push-Location .\target\release
+    try { .\victory.exe run $game --console series-s --execute }
+    finally { Pop-Location }
 
-The default profile uses the Series X settings at 2560×1440 output and requests DLSS Quality if Streamline is installed. Without Streamline, it runs without DLSS. To choose a mode explicitly:
+Use the direct launch above: the standard launcher clears inherited test flags, including this one. To switch back, use the standard launcher, or run the direct command with VICTORY_BUFOBJ_DIRTY_UPLOAD set to '0' (or unset) before starting the game. The flag is read at startup; restart to change it.
 
-```powershell
-.\scripts\play-ocean-drive.ps1 -Exe $game -Dlss off
-.\scripts\play-ocean-drive.ps1 -Exe $game -Dlss balanced
-```
+### Optional NVIDIA runtime
 
-For the Series S profile, add `-SeriesS`:
+Install the supported NVIDIA runtime separately. The launcher can find it under streamline\bin\x64 or at a path you supply with -StreamlineDirectory. Finding the runtime does not select DLSS or a render scale. The 1 GiB NVIDIA profile step above is a manual driver workaround, not a launch setting.
 
-```powershell
-.\scripts\play-ocean-drive.ps1 -Exe $game -SeriesS
-```
+## Credits
 
-This selects the Series S console profile (1280×720 internal rendering). The default command above uses the Series X profile.
+OceanDrive by SpaYco and the upstream VIctory contributors; Bandaid copy clustering by talfour (7d96eac via dsvk/bandaid); dirty-range uploads by molodayamama (LARP #3900, 6c92a28c); painted menu by SophieTheDoe (Larpcity 1a56107 and 151bcaf). See LICENSE and CREDITS.txt.
 
-The script prepares shaders and pipelines before launch. The first preparation for a build or changed settings can take several minutes. Startup logs are written under `%LOCALAPPDATA%\victory\logs`.
 
-## Notes
 
-- This is source software, not a game download. Provide your own game files.
-- NVIDIA Streamline is optional. It is downloaded directly from NVIDIA by the installer and is not bundled in this ZIP.
-- No performance improvement is guaranteed; sustained gameplay and visual behavior vary by system.
-- Diagnostic capture and profiling tools are not started by this launch script.
-- See the repository README and license files for full prerequisites, settings, credits, and licensing: https://github.com/lewic03/Oceandrive-Prime
