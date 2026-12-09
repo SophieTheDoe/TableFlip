@@ -5,7 +5,7 @@
 >
 > Leave your `data` folder and saves untouched. Prime 1.1 creates a new cache in the runtime default location. The first launch may take longer; keep the new cache for subsequent launches.
 
-Build from this source tree. No Git checkout or patch step is required. No game files, shaders, NVIDIA runtime files, prebuilt executables, saves, or caches are included.
+The current source lives directly in this repository. Clone it, or use GitHub's **Code > Download ZIP**. Start in the folder containing Cargo.toml. No game files, shaders, NVIDIA runtime files, prebuilt executables, saves, or caches are included. Older packages are still available under [Releases](https://github.com/lewic03/TableFlip/releases).
 
 ## Requirements
 
@@ -16,7 +16,7 @@ Build from this source tree. No Git checkout or patch step is required. No game 
 
 ## Build
 
-Extract the source archive and open PowerShell in the folder containing Cargo.toml. This Bandaid source still compiles NVIDIA Image Scaling 1.0.3 from local inputs. The ZIP must not contain those files. Run the separate setup script before Cargo; it downloads the two hash-checked NIS source files into the local build tree. Use -NisOnly to skip optional Streamline runtime files.
+Open PowerShell in the checkout or extracted download folder containing Cargo.toml. The build compiles NVIDIA Image Scaling 1.0.3 from local inputs; those inputs are not tracked in Git. Run the separate setup script before Cargo; it downloads the two hash-checked NIS source files into the local build tree. Use -NisOnly to skip optional Streamline runtime files.
 
     .\Install-NVIDIA.ps1 -NisOnly
     cargo build --release --locked -p victory
