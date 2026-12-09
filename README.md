@@ -18,7 +18,7 @@ The current source lives directly in this repository. Clone it, or use GitHub's 
 
 Open PowerShell in the checkout or extracted download folder containing Cargo.toml. The build compiles NVIDIA Image Scaling 1.0.3 from local inputs; those inputs are not tracked in Git. Run the separate setup script before Cargo; it downloads the two hash-checked NIS source files into the local build tree. Use -NisOnly to skip optional Streamline runtime files.
 
-    .\Install-NVIDIA.ps1 -NisOnly
+    .\Install-NVIDIA.ps1
     cargo build --release --locked -p victory
     if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
     .\Install-ShorelineFix.ps1
