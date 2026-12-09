@@ -7,7 +7,7 @@
 
 use std::time::{Duration, Instant};
 
-use victory_game::settings::When;
+use victory_game::settings::{Target, When, size_of};
 use victory_gpu::overlay::{self, Band, Panel, Row, Span, Tone};
 
 use super::{Pick, QUEUED, State, file, save, state};
@@ -232,9 +232,7 @@ fn tabs(s: &State) -> Vec<Tab> {
     for (tested, defs) in [(true, TESTED_TABS), (false, GROUP_TABS)] {
         for (name, keys) in defs {
             let items: Vec<usize> = (0..s.opts.len())
-                .filter(|&o| {
-                    keys.contains(&s.opts[o].def.key) && !s.opts[o].def.at_launch() && !placed[o]
-                })
+                .filter(|&o| keys.contains(&s.opts[o].def.key) && !placed[o])
                 .collect();
             for &o in &items {
                 placed[o] = true;
@@ -246,9 +244,7 @@ fn tabs(s: &State) -> Vec<Tab> {
             });
         }
     }
-    let rest: Vec<usize> = (0..s.opts.len())
-        .filter(|&o| !placed[o] && !s.opts[o].def.at_launch())
-        .collect();
+    let rest: Vec<usize> = (0..s.opts.len()).filter(|&o| !placed[o]).collect();
     if !rest.is_empty() {
         tabs.push(Tab {
             name: UNTESTED_TAB,
@@ -362,6 +358,10 @@ fn step(s: &mut State, o: usize, back: bool, reset: bool) {
         s.menu.note = Some(format!("Set by the launch environment: {text}."));
         return;
     }
+    if unused(s, opt.def.key) {
+        s.menu.note = Some(unused_note(opt.def.key).to_owned());
+        return;
+    }
     if reset {
         change(s, o, None);
         return;
@@ -434,7 +434,11 @@ fn act_on(s: &mut State, act: u32) {
         s.menu.page = (page + 1) % n_tabs;
     } else if act & RESET_ALL != 0 {
         s.menu.ask_reset = true;
-    } else if act & CONFIRM != 0 && s.opts[o].env.is_none() && s.opts[o].def.choices.len() + 1 > 2 {
+    } else if act & CONFIRM != 0
+        && s.opts[o].env.is_none()
+        && !unused(s, s.opts[o].def.key)
+        && s.opts[o].def.choices.len() + 1 > 2
+    {
         s.menu.edit = Some(index(s.opts[o].wanted));
     } else if act & (LEFT | RIGHT | CONFIRM | RESET) != 0 {
         step(s, o, act & LEFT != 0, act & RESET != 0);
@@ -729,12 +733,104 @@ mod painted_default_tests {
     }
 }
 
+/// The option's value as a number: the environment's first, else the
+/// file's pick.
+fn value_of(o: &super::Opt) -> Option<f64> {
+    o.env
+        .as_ref()
+        .map(|e| e.1)
+        .or_else(|| o.wanted.map(|i| o.def.choices[i].value))
+}
+
+/// Whether DLSS or FSR upscales (the default is the layer's).
+fn upscaler_on(s: &State) -> bool {
+    s.opts
+        .iter()
+        .find(|o| o.def.key == "upscaler")
+        .and_then(value_of)
+        .is_none_or(|v| v != 0.0)
+}
+
+/// Whether the option does nothing as the others stand: the title's own
+/// render scale while DLSS or FSR upscales, the upscaler's mode while
+/// neither does.
+fn unused(s: &State, key: &str) -> bool {
+    match key {
+        "scaling_mode" => upscaler_on(s),
+        "upscaler_mode" => !upscaler_on(s),
+        _ => false,
+    }
+}
+
+/// Why an [`unused`] option cannot be changed.
+fn unused_note(key: &str) -> &'static str {
+    match key {
+        "scaling_mode" => "Not used: DLSS or FSR is on and its mode sets the render size.",
+        _ => "Only used with DLSS or FSR on; the render scale sets the size otherwise.",
+    }
+}
+
+/// The output size the render sizes are figured from: the resolution
+/// option's value (the environment's or the file's), else the title's
+/// own as its settings block carries it, else 1080p.
+fn menu_output_size(s: &State) -> (u32, u32) {
+    let res = s
+        .opts
+        .iter()
+        .find(|o| matches!(o.def.target, Target::OutputSize { .. }));
+    res.and_then(value_of)
+        .map(size_of)
+        .or_else(|| res.and_then(|o| o.title).map(size_of))
+        .unwrap_or((1920, 1080))
+}
+
+/// A choice's text with the render size it makes, for the rows whose
+/// value is a part of the output (larp's `with_size`).
+fn with_size(s: &State, o: &super::Opt, pick: Pick, text: String) -> String {
+    let (w, h) = menu_output_size(s);
+    let size = match o.def.key {
+        "scaling_mode" => {
+            let i = match pick {
+                Some(i) => Some(i),
+                None => o.title.map(|v| v as usize),
+            };
+            i.and_then(|i| o.def.choices.get(i)).and_then(|c| {
+                let (a, b) = c.text.split_once('/')?;
+                let (a, b): (f64, f64) = (a.parse().ok()?, b.parse().ok()?);
+                Some((
+                    (w as f64 * a / b).round() as u32,
+                    (h as f64 * a / b).round() as u32,
+                ))
+            })
+        }
+        "upscaler_mode" => {
+            let r = match &o.env {
+                Some((_, v)) => *v,
+                None => pick.map_or(0.5, |i| o.def.choices[i].value),
+            };
+            let side = |x: u32| (((x as f64 * r) / 16.0).round() as u32 * 16).max(16);
+            Some((side(w), side(h)))
+        }
+        _ => None,
+    };
+    match size {
+        Some((a, b)) => format!("{text} · {a} × {b}"),
+        None => text,
+    }
+}
+
 fn painted_view(s: &State, list: &[usize], at: usize) -> super::lookpaint::View {
     use super::lookpaint::{Control, Line, View};
     let selected = &s.opts[list[at]];
     let choices = |o: &super::Opt| {
-        std::iter::once(o.text(None))
-            .chain(o.def.choices.iter().map(|c| c.text.to_owned()))
+        std::iter::once(with_size(s, o, None, o.text(None)))
+            .chain(
+                o.def
+                    .choices
+                    .iter()
+                    .enumerate()
+                    .map(|(i, c)| with_size(s, o, Some(i), c.text.to_owned())),
+            )
             .collect::<Vec<_>>()
     };
     let ts = tabs(s);
@@ -765,7 +861,7 @@ fn painted_view(s: &State, list: &[usize], at: usize) -> super::lookpaint::View 
             value: text,
             values: choices(o),
             control,
-            dim: o.env.is_some(),
+            dim: o.env.is_some() || unused(s, o.def.key),
             pending: o.wanted != o.running && !matches!(o.when(s.live), When::Now | When::Reset),
         }
     }));
@@ -792,7 +888,19 @@ fn painted_view(s: &State, list: &[usize], at: usize) -> super::lookpaint::View 
             .map(|(i, text)| (text, i == index(selected.wanted)))
             .collect(),
         choosing: s.menu.edit,
-        notes: vec![info],
+        notes: {
+            let mut notes = vec![info];
+            if matches!(selected.def.key, "scaling_mode" | "upscaler_mode") {
+                let (w, h) = menu_output_size(s);
+                notes.push(format!(
+                    "Output: {w} × {h}. Each value shows the render size it gives."
+                ));
+                if unused(s, selected.def.key) {
+                    notes.push(unused_note(selected.def.key).to_owned());
+                }
+            }
+            notes
+        },
         foot_note: s.menu.note.clone(),
         pad: s.menu.pad,
         ask_reset: s.menu.ask_reset,
