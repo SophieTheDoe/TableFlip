@@ -21,7 +21,10 @@ Extract the source archive and open PowerShell in the folder containing Cargo.to
     .\Install-NVIDIA.ps1 -NisOnly
     cargo build --release --locked -p victory
     if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+    .\Install-ShorelineFix.ps1
     .\Play-Prime11-BandaidON.ps1 -SourceDirectory . -Verify
+
+The shoreline lighting fix is part of the normal setup. The installer checks the upstream source hashes and compiles the single pixel shader with Windows SDK DXC. The standard launcher then uses it without a flag. No shader binaries are shipped, and existing saves and caches are not deleted. Some affected pipelines may be built on the first launch. Close the game before updating. Credit: [LARP commit 8474bdc](https://github.com/buzzzed6oh3cypher-star/larp/commit/8474bdc38c87f8dd73f0771b971204f63e5b80c8), based on larpcity/larp PR #1418.
 
 Do not add diagnostic, profiler, or crash-capture features to the build command. Cargo writes the executable under target\release.
 
