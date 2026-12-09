@@ -26,8 +26,7 @@ $options=@{
     RUST_LOG='off'
     VICTORY_STALL_S='0'
     VICTORY_CARD_TIMES='0'
-    VICTORY_D3D12_DEBUG='0'
-    VICTORY_AFTERMATH='0'
+    # D3D12 debug and Aftermath are opt-in; leave both variables absent.
     VICTORY_DLSS_LOG='0'
     VICTORY_NATIVE_PSO_JOB_HOOK='0'
     VICTORY_NATIVE_STREAM_DRAIN_HOOK='0'

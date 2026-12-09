@@ -42,7 +42,7 @@ This is a stability workaround for `DXGI_ERROR_DEVICE_REMOVED (0x887A0005)`, not
 
     .\Play-Prime11-BandaidON.ps1 -SourceDirectory . -GameExe 'D:\path\to\your\game.exe'
 
-Series S is the only gameplay setting the launcher selects. Display, resolution, FPS cap, textures, upscaling, frame generation and Reflex follow the game and your own settings. The launcher does not force worker counts or High process priority. The release source keeps Bandaid copy clustering on internally; it is not a launch option. Debug/profiling features, frame capture, timing logs, stall logging and test helpers are not enabled by the release launcher.
+Series S is the only gameplay setting the launcher selects. Display, resolution, FPS cap, textures, upscaling, frame generation and Reflex follow the game and your own settings. The launcher does not force worker counts or High process priority. The release build also defaults to quiet when invoked directly. Diagnostic tracing, stall reports, detailed crash collection and Streamline logging require explicit opt-in on direct launch; the standard launcher clears inherited diagnostic flags. The release source keeps Bandaid copy clustering on internally; it is not a launch option. Debug/profiling features, frame capture, timing logs, stall logging and test helpers are not enabled by the release launcher.
 
 ### Optional tested improvement: dirty-range buffer uploads (#3900)
 

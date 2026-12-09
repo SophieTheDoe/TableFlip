@@ -1666,7 +1666,7 @@ fn create() -> windows::core::Result<Host> {
     unsafe {
         // The debug layer under its switch, in every build: a fault that
         // shows only at a release build's frame times is looked for there.
-        let debug = std::env::var_os("VICTORY_D3D12_DEBUG").is_some();
+        let debug = std::env::var_os("VICTORY_D3D12_DEBUG").is_some_and(|v| v == "1");
         if debug {
             let mut layer: Option<ID3D12Debug> = None;
             match D3D12GetDebugInterface(&mut layer) {

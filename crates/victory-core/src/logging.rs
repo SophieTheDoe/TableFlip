@@ -1,10 +1,9 @@
 //! One tracing setup for every binary.
 //!
 //! Filter with `VICTORY_LOG` (falls back to `RUST_LOG`), e.g.
-//! `VICTORY_LOG=victory_loader=trace,info`. A plain release build logs info
-//! and above whatever the filter asks for; a build with the `diagnostics`
-//! feature can log every level and by default logs the layer's own debug
-//! lines too.
+//! `VICTORY_LOG=info`. A plain release build is quiet by default and caps
+//! opt-in logging at info; a build with the `diagnostics` feature can log
+//! every level and defaults to the layer's own debug lines.
 //!
 //! # Levels
 //!
@@ -52,12 +51,12 @@ const CAP: LevelFilter = if cfg!(feature = "diagnostics") {
     LevelFilter::INFO
 };
 
-/// The filter without `VICTORY_LOG`: info, and in a diagnostics build the
-/// debug lines of the layer's own crates (every target starting `victory`).
+/// The filter without `VICTORY_LOG` or `RUST_LOG`: off for release, or
+/// info plus the layer's debug lines for an explicit diagnostics build.
 const DEFAULT: &str = if cfg!(feature = "diagnostics") {
     "info,victory=debug"
 } else {
-    "info"
+    "off"
 };
 
 pub fn init() {

@@ -115,7 +115,7 @@ fn folder() -> Option<&'static PathBuf> {
     static FOLDER: OnceLock<Option<PathBuf>> = OnceLock::new();
     FOLDER
         .get_or_init(|| {
-            let folder = std::env::var_os("VICTORY_AFTERMATH").filter(|v| !v.is_empty())?;
+            let folder = std::env::var_os("VICTORY_AFTERMATH").filter(|v| !v.is_empty() && v != "0")?;
             if crate::host::on_wine() {
                 tracing::warn!("Aftermath (VICTORY_AFTERMATH): not under Wine; off");
                 return None;

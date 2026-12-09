@@ -8,7 +8,7 @@
 //! on the paths that do not wait.
 //!
 //! A thread of ours ([`start`]) looks at the frame count once a second.
-//! When no frame has begun for `VICTORY_STALL_S` seconds (20 by default; 0
+//! When no frame has begun for `VICTORY_STALL_S` seconds (0 by default; 0
 //! turns it off) it says, once per stall, every slot that is not idle: the
 //! thread (its id and name), what it waits for, where, and for how long;
 //! and the state of the locks it can look at without waiting (the guards'
@@ -238,10 +238,10 @@ pub(crate) fn took(which: usize) {
 }
 
 /// The seconds without a new frame after which the stall is said
-/// (`VICTORY_STALL_S`, 20 by default; 0: never).
+/// (`VICTORY_STALL_S`, 0 by default; 0: never).
 fn after_s() -> u64 {
     static S: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-    *S.get_or_init(|| std::env::var("VICTORY_STALL_S").ok().and_then(|v| v.parse().ok()).unwrap_or(20))
+    *S.get_or_init(|| std::env::var("VICTORY_STALL_S").ok().and_then(|v| v.parse().ok()).unwrap_or(0))
 }
 
 /// Starts the thread that watches for stalls, once.
