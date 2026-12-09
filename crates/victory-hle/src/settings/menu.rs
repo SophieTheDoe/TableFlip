@@ -792,15 +792,8 @@ fn painted_view(s: &State, list: &[usize], at: usize) -> super::lookpaint::View 
             .map(|(i, text)| (text, i == index(selected.wanted)))
             .collect(),
         choosing: s.menu.edit,
-        notes: vec![s.menu.note.clone().unwrap_or(info)],
-        foot_note: Some(if s.menu.ask_reset {
-            "Enter / A: yes     Esc / B: no".into()
-        } else if s.menu.edit.is_some() {
-            "Up / down: choose     Enter / A: apply     Esc / B: cancel".into()
-        } else {
-            "Up / down: move     Left / right: value     Q / E: tabs     Enter / A: edit     X: reset     Y: reset tab     Esc / B / F10: close"
-                .into()
-        }),
+        notes: vec![info],
+        foot_note: s.menu.note.clone(),
         pad: s.menu.pad,
         ask_reset: s.menu.ask_reset,
         see: 0,
