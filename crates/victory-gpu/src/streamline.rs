@@ -505,16 +505,17 @@ fn load(device: &ID3D12Device) -> Result<Api, String> {
             .into_boxed_slice(),
     );
     let features: &'static [u32; 3] = &[FEATURE_DLSS_G, FEATURE_REFLEX, FEATURE_PCL];
+    let log = std::env::var_os("VICTORY_STREAMLINE_LOG").is_some_and(|v| v == "1");
     let preferences = Preferences {
         base: Base::new(Guid(0x1ca10965, 0xbf8e, 0x432b, [0x8d, 0xa1, 0x67, 0x16, 0xd8, 0x79, 0xfb, 0x14]), 1),
         show_console: false,
-        log_level: 1,
+        log_level: u32::from(log), // sl::LogLevel: 0 = off, 1 = default
         paths_to_plugins: paths.as_ptr(),
         num_paths_to_plugins: paths.len() as u32,
         path_to_logs_and_data: std::ptr::null(),
         allocate_callback: std::ptr::null(),
         release_callback: std::ptr::null(),
-        log_message_callback: Some(log_message),
+        log_message_callback: if log { Some(log_message) } else { None },
         // No over-the-air updates: only the signed files in the folder.
         flags: USE_MANUAL_HOOKING | DISABLE_CL_STATE_TRACKING | USE_FRAME_BASED_RESOURCE_TAGGING,
         features_to_load: features.as_ptr(),

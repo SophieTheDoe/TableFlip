@@ -256,8 +256,10 @@ pub fn run(
     // The settings file before the hooks that read it.
     victory_hle::settings::load(victory_hle::runtime::title().settings_file());
     victory_loader::report_crashes();
-    victory_loader::log_crashes_to(temp.with_file_name("crashes.log"));
-    victory_hle::modules::kernel::report_host_aborts();
+    if victory_loader::crash_reports_enabled() {
+        victory_loader::log_crashes_to(temp.with_file_name("crashes.log"));
+        victory_hle::modules::kernel::report_host_aborts();
+    }
     victory_hle::runtime::use_console_timers();
     // Every thread's stack when the title stops for good (the stall observer).
     victory_hle::modules::d3d12x::stacks_at_stall(victory_loader::dump_stacks);

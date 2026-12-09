@@ -75,9 +75,15 @@ static SAID: std::sync::Mutex<std::collections::VecDeque<String>> =
     std::sync::Mutex::new(std::collections::VecDeque::new());
 const SAID_LINES: usize = 8;
 
+/// Whether detailed crash reports and title debug-output retention were requested.
+pub fn crash_reports_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var_os("VICTORY_CRASH_REPORTS").is_some_and(|v| v == "1"))
+}
+
 /// Keeps a line of the title's debug output for the next crash report.
 pub fn note_title_output(line: &str) {
-    if line.is_empty() {
+    if !crash_reports_enabled() || line.is_empty() {
         return;
     }
     let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
@@ -361,7 +367,7 @@ unsafe extern "system" fn handler(info: *mut EXCEPTION_POINTERS) -> i32 {
         return -1; // EXCEPTION_CONTINUE_EXECUTION
     }
     // SAFETY: as above.
-    if FATAL.contains(&unsafe { (*(*info).ExceptionRecord).ExceptionCode }) {
+    if crash_reports_enabled() && FATAL.contains(&unsafe { (*(*info).ExceptionRecord).ExceptionCode }) {
         // SAFETY: as above.
         unsafe { report("first-chance exception", info, false) };
     }
@@ -374,8 +380,10 @@ unsafe extern "system" fn handler(info: *mut EXCEPTION_POINTERS) -> i32 {
 /// # Safety
 /// `info` comes from the system, for an exception being dispatched.
 pub unsafe fn report_unhandled(info: *const EXCEPTION_POINTERS) {
-    // SAFETY: forwarded from the caller.
-    unsafe { report("unhandled exception", info, true) };
+    if crash_reports_enabled() {
+        // SAFETY: forwarded from the caller.
+        unsafe { report("unhandled exception", info, true) };
+    }
 }
 
 /// The bytes at `at` as hex, as many as the longest x86 instruction (15),
