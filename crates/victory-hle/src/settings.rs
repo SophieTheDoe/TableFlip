@@ -341,19 +341,6 @@ pub fn load(path: PathBuf) {
             );
             continue;
         };
-        if o.def.at_launch() {
-            // Not read from the file; `default` there asks for nothing.
-            if !e.value.eq_ignore_ascii_case("default") {
-                tracing::warn!(
-                    "settings: {} line {}: {} is given at the launch ({}), not in this file; ignored",
-                    path.display(),
-                    e.line,
-                    e.key,
-                    o.def.env.unwrap_or_default()
-                );
-            }
-            continue;
-        }
         match parse(o.def, e.value) {
             Some(pick) => o.wanted = pick,
             None => tracing::warn!(
@@ -392,7 +379,7 @@ pub fn load(path: PathBuf) {
             format!(
                 "{} of {} options set: {}",
                 set.len(),
-                opts.iter().filter(|o| !o.def.at_launch()).count(),
+                opts.len(),
                 set.join(", ")
             )
         },
@@ -406,11 +393,15 @@ pub fn load(path: PathBuf) {
         .iter()
         .filter(|o| matches!(o.def.target, Target::OutputSize { .. }))
     {
-        let given = match &o.env {
-            Some((_, v)) => {
-                let (w, h) = size_of(*v);
+        let given = match o.written() {
+            Some(v) => {
+                let (w, h) = size_of(v);
                 victory_gpu::overlay::perf::set_game_resolution(w, h);
-                format!("{} from {}", o.number(*v), o.def.env.unwrap_or_default())
+                let from = match &o.env {
+                    Some(_) => format!(" from {}", o.def.env.unwrap_or_default()),
+                    None => " from the file".to_owned(),
+                };
+                format!("{}{from}", o.number(v))
             }
             None => "the title's own, its saved setting".to_owned(),
         };
@@ -436,7 +427,7 @@ pub fn output_size() -> Option<(u32, u32)> {
         .opts
         .iter()
         .find(|o| matches!(o.def.target, Target::OutputSize { .. }))?;
-    o.env.as_ref().map(|(_, v)| size_of(*v))
+    o.written().map(size_of)
 }
 
 /// The title's settings manager is hooked: its apply always, its update's
