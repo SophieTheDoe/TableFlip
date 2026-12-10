@@ -217,6 +217,19 @@ const GROUP_TABS: &[(&str, &[&str])] = &[
 /// The tab of the options whose effect on this host is not known.
 const UNTESTED_TAB: &str = "Untested";
 
+/// Pseudo-items appended to the Display tab's bottom — the painted
+/// look's own rows, not title settings, so they are `usize` sentinels
+/// no `s.opts` index can reach. With the painted look allowed
+/// (`VICTORY_PAINTED_MENU` not 0) the Display tab ends with Background
+/// transparency, then Theme (only while the fork ships more than one
+/// theme — trim `THEMES` to one literal and the row disappears on its
+/// own), then Menu style.
+const SEE_ITEM: usize = usize::MAX - 2;
+const THEME_ITEM: usize = usize::MAX;
+const STYLE_ITEM: usize = usize::MAX - 1;
+/// Items at or above this are look rows, not options.
+const LOOK_AT: usize = SEE_ITEM;
+
 /// A tab of the menu: its name and the options' indexes into the state's.
 struct Tab {
     name: &'static str,
@@ -257,9 +270,20 @@ fn tabs(s: &State) -> Vec<Tab> {
 }
 
 /// The options of tab `page`, by index into the state's: not one given
-/// at the launch alone.
+/// at the launch alone — plus, on the Display tab, the look's own rows
+/// (Background transparency, Theme, Menu style) when the painted look is
+/// allowed at all.
 fn on_page(s: &State, page: usize) -> Vec<usize> {
-    tabs(s).get(page).map_or_else(Vec::new, |t| t.items.clone())
+    let ts = tabs(s);
+    let mut items = ts.get(page).map_or_else(Vec::new, |t| t.items.clone());
+    if painted_enabled() && ts.get(page).is_some_and(|t| t.name == "Display") {
+        items.push(SEE_ITEM);
+        if super::lookpaint::theme_names().len() > 1 {
+            items.push(THEME_ITEM);
+        }
+        items.push(STYLE_ITEM);
+    }
+    items
 }
 
 /// Sizes the per-tab cursor state to the tabs there are.
@@ -304,6 +328,7 @@ pub fn input(held: u32, anything: bool) -> bool {
             s.menu.open = true;
             s.menu.swallow = false;
             ensure_tabs(s);
+            look_load(s);
             show(s);
         }
         return true;
@@ -376,6 +401,76 @@ fn step(s: &mut State, o: usize, back: bool, reset: bool) {
     change(s, o, pick(next));
 }
 
+/// The menu-look ini beside the settings file: `menu_look = painted|
+/// classic`, `menu_theme = <name>` and `menu_see = <value>` — the look's
+/// own choices, not the title's settings, so they live outside
+/// `settings.ini`.
+fn look_ini(s: &State) -> std::path::PathBuf {
+    s.path.with_file_name("menu_look.ini")
+}
+
+/// Reads `menu_look.ini` into the painter's style/theme (missing keys or
+/// file keep the defaults: painted, the first theme).
+fn look_load(s: &State) {
+    let Ok(text) = std::fs::read_to_string(look_ini(s)) else {
+        return;
+    };
+    for line in text.lines() {
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        match key.trim() {
+            "menu_look" | "menu_style" => {
+                super::lookpaint::set_painted(value.trim().eq_ignore_ascii_case("painted"))
+            }
+            "menu_theme" => {
+                super::lookpaint::set_theme(value.trim());
+            }
+            "menu_see" => {
+                super::lookpaint::set_see(value.trim());
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Writes the look's current choices to `menu_look.ini`.
+fn look_save(s: &State) {
+    let text = format!(
+        "menu_look = {}\nmenu_theme = {}\nmenu_see = {}\n",
+        if super::lookpaint::painted() {
+            "painted"
+        } else {
+            "classic"
+        },
+        super::lookpaint::theme_name(),
+        super::lookpaint::see_name(),
+    );
+    let _ = std::fs::write(look_ini(s), text);
+}
+
+/// LEFT/RIGHT/CONFIRM step a look row (`item` picks which: the painted
+/// look's theme, its background see-through, or the classic/painted
+/// switch); RESET goes back to the first value. The choice is the
+/// painter's, persisted to `menu_look.ini`.
+fn step_look_row(s: &State, act: u32, item: usize) {
+    if item == SEE_ITEM {
+        let name = super::lookpaint::step_see(act & LEFT != 0, act & RESET != 0);
+        println!("settings       menu: background -> {name}");
+    } else if item == THEME_ITEM {
+        let name = super::lookpaint::step_theme(act & LEFT != 0, act & RESET != 0);
+        println!("settings       menu: theme -> {name}");
+    } else {
+        let on = !super::lookpaint::painted();
+        super::lookpaint::set_painted(on);
+        println!(
+            "settings       menu: menu style -> {}",
+            if on { "painted" } else { "classic" }
+        );
+    }
+    look_save(s);
+}
+
 fn act_on(s: &mut State, act: u32) {
     let n_tabs = tabs(s).len();
     let page = s.menu.page.min(n_tabs.saturating_sub(1));
@@ -392,7 +487,7 @@ fn act_on(s: &mut State, act: u32) {
         s.menu.note = None;
         if act & CONFIRM != 0 {
             for &o in &list {
-                if s.opts[o].env.is_none() {
+                if o < LOOK_AT && s.opts[o].env.is_none() {
                     change(s, o, None);
                 }
             }
@@ -435,13 +530,18 @@ fn act_on(s: &mut State, act: u32) {
     } else if act & RESET_ALL != 0 {
         s.menu.ask_reset = true;
     } else if act & CONFIRM != 0
+        && o < LOOK_AT
         && s.opts[o].env.is_none()
         && !unused(s, s.opts[o].def.key)
         && s.opts[o].def.choices.len() + 1 > 2
     {
         s.menu.edit = Some(index(s.opts[o].wanted));
     } else if act & (LEFT | RIGHT | CONFIRM | RESET) != 0 {
-        step(s, o, act & LEFT != 0, act & RESET != 0);
+        if o >= LOOK_AT {
+            step_look_row(s, act, o);
+        } else {
+            step(s, o, act & LEFT != 0, act & RESET != 0);
+        }
     } else if act & BACK != 0 {
         close(s);
         return;
@@ -558,7 +658,7 @@ fn when_text(when: When) -> (&'static str, Tone) {
 fn show(s: &State) {
     let ts = tabs(s);
     let page = s.menu.page.min(ts.len().saturating_sub(1));
-    let list = ts.get(page).map_or_else(Vec::new, |t| t.items.clone());
+    let list = on_page(s, page);
     let at = s
         .menu
         .cursor
@@ -607,6 +707,28 @@ fn show(s: &State) {
             rows.push(row(Band::Plain, Vec::new()));
             continue;
         };
+        if o >= LOOK_AT {
+            // A look row (Theme / Menu style): a plain value row.
+            let selected = top + slot == at;
+            let (label, value) = look_row(o);
+            rows.push(row(
+                if selected {
+                    Band::Selected
+                } else {
+                    Band::Plain
+                },
+                vec![
+                    span(
+                        LABEL_AT,
+                        label,
+                        if selected { Tone::Heading } else { Tone::Text },
+                    ),
+                    span(VALUE_AT, value, Tone::Value),
+                    span(WHEN_AT, "now", Tone::Now),
+                ],
+            ));
+            continue;
+        }
         let opt = &s.opts[o];
         let selected = top + slot == at;
         let label_tone = if selected { Tone::Heading } else { Tone::Text };
@@ -641,35 +763,51 @@ fn show(s: &State) {
         ));
     }
     rows.push(rule());
-    let selected = list.get(at).map(|&o| &s.opts[o]);
-    let mut about = selected.map_or_else(Vec::new, |o| wrap(o.def.about, (COLUMNS - 2) as usize));
+    let sel = list.get(at).copied();
+    let selected = sel.filter(|&o| o < LOOK_AT).map(|o| &s.opts[o]);
+    let mut about = match sel {
+        Some(SEE_ITEM) => wrap(
+            "How much of the game shows through the painted menu's background.",
+            (COLUMNS - 2) as usize,
+        ),
+        Some(THEME_ITEM) => wrap("The painted menu's colours.", (COLUMNS - 2) as usize),
+        Some(STYLE_ITEM) => wrap(
+            "The fork's own menu, or the painted look.",
+            (COLUMNS - 2) as usize,
+        ),
+        _ => selected.map_or_else(Vec::new, |o| wrap(o.def.about, (COLUMNS - 2) as usize)),
+    };
     about.resize(ABOUT_ROWS, String::new());
     for line in about.into_iter().take(ABOUT_ROWS) {
         rows.push(row(Band::Plain, vec![span(1, line, Tone::Text)]));
     }
-    let (effect, effect_tone, state_line) = match selected {
-        Some(o) => match (&o.env, o.def.env) {
-            (Some((text, _)), Some(var)) => (
-                format!("Started at {var}={text}; press Enter to change."),
-                Tone::Fixed,
-                super::ours_status(o.def.target),
-            ),
-            _ => {
-                let when = o.when(s.live);
-                let tone = if matches!(when, When::Now | When::Reset) {
-                    Tone::Now
-                } else {
-                    Tone::Later
-                };
-                let running = if o.wanted != o.running && !matches!(when, When::Now | When::Reset) {
-                    format!("This run: {}.", o.text(o.running))
-                } else {
-                    super::ours_status(o.def.target)
-                };
-                (file::when(when), tone, running)
-            }
+    let (effect, effect_tone, state_line) = match sel {
+        Some(o) if o >= LOOK_AT => ("Takes effect at once.".to_owned(), Tone::Now, String::new()),
+        _ => match selected {
+            Some(o) => match (&o.env, o.def.env) {
+                (Some((text, _)), Some(var)) => (
+                    format!("Started at {var}={text}; press Enter to change."),
+                    Tone::Fixed,
+                    super::ours_status(o.def.target),
+                ),
+                _ => {
+                    let when = o.when(s.live);
+                    let tone = if matches!(when, When::Now | When::Reset) {
+                        Tone::Now
+                    } else {
+                        Tone::Later
+                    };
+                    let running =
+                        if o.wanted != o.running && !matches!(when, When::Now | When::Reset) {
+                            format!("This run: {}.", o.text(o.running))
+                        } else {
+                            super::ours_status(o.def.target)
+                        };
+                    (file::when(when), tone, running)
+                }
+            },
+            None => (String::new(), Tone::Dim, String::new()),
         },
-        None => (String::new(), Tone::Dim, String::new()),
     };
     let mut effect = wrap(&effect, (COLUMNS - 2) as usize);
     effect.resize(EFFECT_ROWS, String::new());
@@ -702,10 +840,30 @@ fn show(s: &State) {
         columns: COLUMNS,
         rows,
     };
-    if painted_enabled() && !list.is_empty() {
+    if painted_enabled() && super::lookpaint::painted() && !list.is_empty() {
         super::lookpaint::show(&painted_view(s, &list, at), panel);
     } else {
         overlay::show(panel);
+    }
+}
+
+/// A look row's label and current value, for the classic panel.
+fn look_row(o: usize) -> (&'static str, String) {
+    match o {
+        SEE_ITEM => (
+            "Background transparency",
+            super::lookpaint::see_name().to_owned(),
+        ),
+        THEME_ITEM => ("Theme", super::lookpaint::theme_name().to_owned()),
+        _ => (
+            "Menu style",
+            if super::lookpaint::painted() {
+                "Painted"
+            } else {
+                "Classic"
+            }
+            .to_owned(),
+        ),
     }
 }
 
@@ -821,7 +979,6 @@ fn with_size(s: &State, o: &super::Opt, pick: Pick, text: String) -> String {
 
 fn painted_view(s: &State, list: &[usize], at: usize) -> super::lookpaint::View {
     use super::lookpaint::{Control, Line, View};
-    let selected = &s.opts[list[at]];
     let choices = |o: &super::Opt| {
         std::iter::once(with_size(s, o, None, o.text(None)))
             .chain(
@@ -839,6 +996,44 @@ fn painted_view(s: &State, list: &[usize], at: usize) -> super::lookpaint::View 
         ts.get(page).map_or("Settings", |t| t.name).to_owned() + " settings",
     )];
     lines.extend(list.iter().enumerate().map(|(i, &id)| {
+        if id == SEE_ITEM {
+            return Line::Row {
+                label: "Background transparency".into(),
+                value: super::lookpaint::see_name().into(),
+                values: super::lookpaint::SEE_NAMES
+                    .iter()
+                    .map(|n| n.to_string())
+                    .collect(),
+                control: Control::Choice,
+                dim: false,
+                pending: false,
+            };
+        }
+        if id == THEME_ITEM {
+            return Line::Row {
+                label: "Theme".into(),
+                value: super::lookpaint::theme_name().into(),
+                values: super::lookpaint::theme_names(),
+                control: Control::Choice,
+                dim: false,
+                pending: false,
+            };
+        }
+        if id == STYLE_ITEM {
+            return Line::Row {
+                label: "Menu style".into(),
+                value: if super::lookpaint::painted() {
+                    "Painted"
+                } else {
+                    "Classic"
+                }
+                .into(),
+                values: vec!["Painted".into(), "Classic".into()],
+                control: Control::Choice,
+                dim: false,
+                pending: false,
+            };
+        }
         let o = &s.opts[id];
         let effective = if i == at {
             s.menu.edit.map(pick).unwrap_or(o.wanted)
@@ -865,12 +1060,66 @@ fn painted_view(s: &State, list: &[usize], at: usize) -> super::lookpaint::View 
             pending: o.wanted != o.running && !matches!(o.when(s.live), When::Now | When::Reset),
         }
     }));
-    let info = if let Some((ref text, _)) = selected.env {
-        format!("Set by the launch environment: {text}.")
-    } else if s.manager.is_none() && selected.def.target.in_block() {
-        "No hooks for this build: the title's settings are not changed.".into()
+    let sel = list[at];
+    let (help_title, help_text, options, notes) = if sel == SEE_ITEM {
+        (
+            "Background transparency".to_owned(),
+            "How much of the game shows through the menu's background.".to_owned(),
+            super::lookpaint::SEE_NAMES
+                .iter()
+                .enumerate()
+                .map(|(i, n)| (n.to_string(), i == super::lookpaint::see_index()))
+                .collect(),
+            vec!["Takes effect at once.".to_owned()],
+        )
+    } else if sel == THEME_ITEM {
+        (
+            "Theme".to_owned(),
+            "The painted menu's colours.".to_owned(),
+            super::lookpaint::theme_names()
+                .into_iter()
+                .enumerate()
+                .map(|(i, n)| (n, i == super::lookpaint::theme_index()))
+                .collect(),
+            vec!["Takes effect at once.".to_owned()],
+        )
+    } else if sel == STYLE_ITEM {
+        let on = super::lookpaint::painted();
+        (
+            "Menu style".to_owned(),
+            "The fork's own menu, or the painted look.".to_owned(),
+            vec![("Painted".to_owned(), on), ("Classic".to_owned(), !on)],
+            vec!["Takes effect at once.".to_owned()],
+        )
     } else {
-        file::when(selected.when(s.live)).to_owned()
+        let selected = &s.opts[sel];
+        let info = if let Some((ref text, _)) = selected.env {
+            format!("Set by the launch environment: {text}.")
+        } else if s.manager.is_none() && selected.def.target.in_block() {
+            "No hooks for this build: the title's settings are not changed.".into()
+        } else {
+            file::when(selected.when(s.live)).to_owned()
+        };
+        let mut notes = vec![info];
+        if matches!(selected.def.key, "scaling_mode" | "upscaler_mode") {
+            let (w, h) = menu_output_size(s);
+            notes.push(format!(
+                "Output: {w} × {h}. Each value shows the render size it gives."
+            ));
+            if unused(s, selected.def.key) {
+                notes.push(unused_note(selected.def.key).to_owned());
+            }
+        }
+        (
+            selected.def.label.to_owned(),
+            selected.def.about.to_owned(),
+            choices(selected)
+                .into_iter()
+                .enumerate()
+                .map(|(i, text)| (text, i == index(selected.wanted)))
+                .collect(),
+            notes,
+        )
     };
     let words = View::english_words();
     View {
@@ -880,31 +1129,15 @@ fn painted_view(s: &State, list: &[usize], at: usize) -> super::lookpaint::View 
         tab: page,
         lines,
         picked: at + 1,
-        help_title: selected.def.label.into(),
-        help_text: selected.def.about.into(),
-        options: choices(selected)
-            .into_iter()
-            .enumerate()
-            .map(|(i, text)| (text, i == index(selected.wanted)))
-            .collect(),
+        help_title,
+        help_text,
+        options,
         choosing: s.menu.edit,
-        notes: {
-            let mut notes = vec![info];
-            if matches!(selected.def.key, "scaling_mode" | "upscaler_mode") {
-                let (w, h) = menu_output_size(s);
-                notes.push(format!(
-                    "Output: {w} × {h}. Each value shows the render size it gives."
-                ));
-                if unused(s, selected.def.key) {
-                    notes.push(unused_note(selected.def.key).to_owned());
-                }
-            }
-            notes
-        },
+        notes,
         foot_note: s.menu.note.clone(),
         pad: s.menu.pad,
         ask_reset: s.menu.ask_reset,
-        see: 0,
+        see: super::lookpaint::see_percent(),
         text: 1.0,
         words,
     }

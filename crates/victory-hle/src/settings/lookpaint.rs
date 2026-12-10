@@ -141,21 +141,279 @@ pub(super) fn show(view: &View, fallback: victory_gpu::overlay::Panel) {
     victory_gpu::overlay::show_painted_menu(fallback, move |w, h| paint(&v, w, h));
 }
 
-// ------------------------------------------------------------- painting
+// ------------------------------------------------------------- theming
+//
+// Every colour the painter uses lives on [`Theme`]; [`theme`] is the
+// active one. `THEMES` ships three presets — `plum` (this look's
+// original palette), `graphite` and `midnight` (from
+// SophieTheDoe/larp-menu-look) — as templates: keep the ones the fork
+// likes, trim to one literal for a single-theme fork (the menu's Theme
+// row disappears on its own), or write new literals.
 
 type Rgb = (u8, u8, u8);
 
-const PLUM_TL: Rgb = (33, 27, 42);
-const PLUM_BL: Rgb = (17, 16, 22);
-const PLUM_TR: Rgb = (50, 39, 61);
-const PLUM_BR: Rgb = (33, 27, 42);
-const WHITE: Rgb = (248, 237, 244);
-const IVORY: Rgb = (248, 237, 244);
-const LILAC: Rgb = (191, 176, 194);
-const INK: Rgb = (17, 16, 22);
-const PINK: Rgb = (255, 82, 142);
-const RED_ACCENT: Rgb = (200, 41, 66);
-const DIM: Rgb = (191, 176, 194);
+/// Every colour the painter uses. Fields are named for what they draw.
+#[derive(Clone, Debug)]
+pub struct Theme {
+    /// The theme's key in `menu_look.ini` and its name in the picker.
+    pub name: &'static str,
+    /// The full-screen gradient's corners: top-left, top-right,
+    /// bottom-left, bottom-right.
+    pub background: [Rgb; 4],
+    /// The accent: the help rule, the pending dot, notes' warning, the
+    /// foot note, the on switch's track, the options cursor's bar, the
+    /// reset overlay's gradient start.
+    pub accent: Rgb,
+    /// The picked row's gradient, left to right.
+    pub selection: [Rgb; 2],
+    /// The options list's current value.
+    pub current: Rgb,
+    /// Text and marks drawn on the selection/accent: picked row's
+    /// letters, the key boxes' letters.
+    pub on_selection: Rgb,
+    /// Ordinary text and marks: titles, rows, help, buttons, the
+    /// separators and boxes drawn translucent.
+    pub text: Rgb,
+    /// Dimmed rows and the quieter parts of the counter.
+    pub text_dim: Rgb,
+    /// The choice arrows ("<" ">") of rows that are not picked or dim.
+    pub arrow: Rgb,
+    /// The list's scroll bar thumb.
+    pub scrollbar: Rgb,
+    /// The tab strip's idle blocks (drawn translucent).
+    pub tab: Rgb,
+    /// The idle tabs' letters.
+    pub tab_text: Rgb,
+    /// The shown tab's block.
+    pub tab_active: Rgb,
+    /// The shown tab's letters (usually [`Self::on_selection`]).
+    pub tab_active_text: Rgb,
+    /// The active tab's underline and the picked row's left bar.
+    pub alert: Rgb,
+    /// The switch's track when off, unpicked and picked.
+    pub switch_off: Rgb,
+    pub switch_off_picked: Rgb,
+    /// The switch's knob.
+    pub knob: Rgb,
+    /// The "reset the tab?" overlay's ground (its line fades accent → it).
+    pub reset_background: Rgb,
+}
+
+/// The shipped presets, in picker order. `plum` is the original OceanDrive
+/// look and the default (index 0).
+pub const THEMES: &[Theme] = &[
+    Theme {
+        name: "plum",
+        background: [(33, 27, 42), (50, 39, 61), (17, 16, 22), (33, 27, 42)],
+        accent: (255, 82, 142),
+        selection: [(248, 237, 244), (191, 176, 194)],
+        current: (248, 237, 244),
+        on_selection: (17, 16, 22),
+        text: (248, 237, 244),
+        text_dim: (191, 176, 194),
+        arrow: (248, 237, 244),
+        scrollbar: (200, 41, 66),
+        tab: (248, 237, 244),
+        tab_text: (248, 237, 244),
+        tab_active: (248, 237, 244),
+        tab_active_text: (17, 16, 22),
+        alert: (200, 41, 66),
+        switch_off: (0x8F, 0x7B, 0x96),
+        switch_off_picked: (0xB9, 0xA6, 0xBE),
+        knob: (248, 237, 244),
+        reset_background: (0x72, 0x3A, 0x60),
+    },
+    Theme {
+        name: "graphite",
+        background: [
+            (0x26, 0x28, 0x2E),
+            (0x33, 0x36, 0x3E),
+            (0x1C, 0x1E, 0x23),
+            (0x29, 0x2B, 0x32),
+        ],
+        accent: (0xF4, 0x5D, 0x8C),
+        selection: [(0xF0, 0xF2, 0xF6), (0xC8, 0xCD, 0xD8)],
+        current: (0xF0, 0xF2, 0xF6),
+        on_selection: (0x1A, 0x1C, 0x22),
+        text: (0xFF, 0xFF, 0xFF),
+        text_dim: (0x9A, 0xA1, 0xAD),
+        arrow: (0xF4, 0x5D, 0x8C),
+        scrollbar: (0xE8, 0xEA, 0xF0),
+        tab: (0xE8, 0xEA, 0xF0),
+        tab_text: (0xFF, 0xFF, 0xFF),
+        tab_active: (0xF4, 0x5D, 0x8C),
+        tab_active_text: (0x22, 0x10, 0x16),
+        alert: (0xE0, 0x4B, 0x55),
+        switch_off: (0x5A, 0x60, 0x6C),
+        switch_off_picked: (0x8A, 0x90, 0x9C),
+        knob: (0xF5, 0xF7, 0xFA),
+        reset_background: (0x12, 0x14, 0x18),
+    },
+    Theme {
+        name: "midnight",
+        background: [
+            (0x0E, 0x14, 0x2A),
+            (0x1C, 0x2A, 0x52),
+            (0x0A, 0x10, 0x20),
+            (0x14, 0x20, 0x40),
+        ],
+        accent: (0x5E, 0xC8, 0xFF),
+        selection: [(0xDC, 0xE9, 0xF5), (0xA9, 0xC4, 0xDE)],
+        current: (0xDC, 0xE9, 0xF5),
+        on_selection: (0x0B, 0x18, 0x2E),
+        text: (0xFF, 0xFF, 0xFF),
+        text_dim: (0x8F, 0xA3, 0xBC),
+        arrow: (0x5E, 0xC8, 0xFF),
+        scrollbar: (0xC9, 0xD6, 0xE8),
+        tab: (0xC9, 0xD6, 0xE8),
+        tab_text: (0xFF, 0xFF, 0xFF),
+        tab_active: (0x5E, 0xC8, 0xFF),
+        tab_active_text: (0x0B, 0x18, 0x2E),
+        alert: (0xFF, 0x6B, 0x7A),
+        switch_off: (0x3A, 0x4A, 0x66),
+        switch_off_picked: (0x6A, 0x80, 0xA0),
+        knob: (0xEA, 0xF2, 0xFA),
+        reset_background: (0x08, 0x0C, 0x18),
+    },
+];
+
+/// The active theme's index (`u8::MAX` until read/changed).
+static CURRENT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(u8::MAX);
+
+/// Whether the painted look is selected (the "Menu style" row flips it;
+/// `menu_look.ini`'s `menu_look` persists it). Default: painted.
+static PAINTED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(u8::MAX);
+
+/// The active theme (index 0 until [`set_theme`] or the ini picks one).
+pub fn theme() -> &'static Theme {
+    use std::sync::atomic::Ordering;
+    let i = CURRENT.load(Ordering::Relaxed);
+    &THEMES[usize::from(if i == u8::MAX { 0 } else { i }).min(THEMES.len() - 1)]
+}
+
+/// The active theme's name (for a "Theme" row's value).
+pub fn theme_name() -> &'static str {
+    theme().name
+}
+
+/// Every theme's name, in picker order.
+pub fn theme_names() -> Vec<String> {
+    THEMES.iter().map(|t| t.name.to_owned()).collect()
+}
+
+/// The active theme's place in [`theme_names`]' order — a picker row's `at`.
+pub fn theme_index() -> usize {
+    let i = CURRENT.load(std::sync::atomic::Ordering::Relaxed);
+    usize::from(if i == u8::MAX { 0 } else { i }).min(THEMES.len() - 1)
+}
+
+/// Selects the theme by name (case-insensitive); false if no theme has it.
+pub fn set_theme(name: &str) -> bool {
+    use std::sync::atomic::Ordering;
+    if let Some(i) = THEMES
+        .iter()
+        .position(|t| t.name.eq_ignore_ascii_case(name.trim()))
+    {
+        CURRENT.store(i as u8, Ordering::Relaxed);
+        true
+    } else {
+        false
+    }
+}
+
+/// Steps the theme `back` one place (wrapping) or, for `reset`, back to
+/// the first; its name.
+pub fn step_theme(back: bool, reset: bool) -> &'static str {
+    use std::sync::atomic::Ordering;
+    let i = CURRENT.load(Ordering::Relaxed);
+    let i = usize::from(if i == u8::MAX { 0 } else { i }).min(THEMES.len() - 1);
+    let next = if reset {
+        0
+    } else if back {
+        (i + THEMES.len() - 1) % THEMES.len()
+    } else {
+        (i + 1) % THEMES.len()
+    };
+    CURRENT.store(next as u8, Ordering::Relaxed);
+    THEMES[next].name
+}
+
+/// Whether the painted look is selected.
+pub fn painted() -> bool {
+    use std::sync::atomic::Ordering;
+    PAINTED.load(Ordering::Relaxed) != 0
+}
+
+/// The "Background transparency" row's values, in order: opaque (the
+/// shipped look), half see-through, and the game fully showing through.
+pub const SEE_NAMES: [&str; 3] = ["Default", "50%", "Clear"];
+
+/// Each value's `View.see` percent.
+const SEE_PERCENTS: [u8; 3] = [0, 50, 100];
+
+/// The row's place, 0 until read/changed.
+static SEE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(u8::MAX);
+
+/// The background see-through percent for the `View` (0 = solid).
+pub fn see_percent() -> u8 {
+    use std::sync::atomic::Ordering;
+    let i = SEE.load(Ordering::Relaxed);
+    SEE_PERCENTS[usize::from(if i == u8::MAX { 0 } else { i }).min(SEE_NAMES.len() - 1)]
+}
+
+/// The row's current value name.
+pub fn see_name() -> &'static str {
+    SEE_NAMES[see_index()]
+}
+
+/// The row's place in [`SEE_NAMES`]' order.
+pub fn see_index() -> usize {
+    use std::sync::atomic::Ordering;
+    let i = SEE.load(Ordering::Relaxed);
+    usize::from(if i == u8::MAX { 0 } else { i }).min(SEE_NAMES.len() - 1)
+}
+
+/// Selects the row's value by name (case-insensitive); false if none has it.
+pub fn set_see(name: &str) -> bool {
+    use std::sync::atomic::Ordering;
+    if let Some(i) = SEE_NAMES
+        .iter()
+        .position(|n| n.eq_ignore_ascii_case(name.trim()))
+    {
+        SEE.store(i as u8, Ordering::Relaxed);
+        return true;
+    }
+    // The ini may hold the bare percent instead of the label.
+    if let Ok(p) = name.trim().parse::<u8>() {
+        if let Some(i) = SEE_PERCENTS.iter().position(|&v| v == p) {
+            SEE.store(i as u8, Ordering::Relaxed);
+            return true;
+        }
+    }
+    false
+}
+
+/// Steps the row `back` one place (wrapping) or, for `reset`, back to
+/// "Default"; its name.
+pub fn step_see(back: bool, reset: bool) -> &'static str {
+    use std::sync::atomic::Ordering;
+    let i = see_index();
+    let next = if reset {
+        0
+    } else if back {
+        (i + SEE_NAMES.len() - 1) % SEE_NAMES.len()
+    } else {
+        (i + 1) % SEE_NAMES.len()
+    };
+    SEE.store(next as u8, Ordering::Relaxed);
+    SEE_NAMES[next]
+}
+
+/// Selects the look: `true` = painted menu, `false` = the classic panel.
+pub fn set_painted(on: bool) {
+    use std::sync::atomic::Ordering;
+    PAINTED.store(u8::from(on), Ordering::Relaxed);
+}
 
 const TITLE_FACE: &str = "Bahnschrift SemiBold Condensed";
 const HEAD_FACE: &str = "Bahnschrift SemiBold Condensed";
@@ -597,6 +855,7 @@ impl Geo {
 
 /// A row's control at the right of the list, its middle at `mid`.
 #[allow(clippy::too_many_arguments)]
+#[allow(non_snake_case)] // theme colour locals keep the palette names
 fn draw_control(
     c: &mut Canvas,
     geo: Geo,
@@ -611,12 +870,21 @@ fn draw_control(
     label_end: f32,
     yes_no: (&str, &str),
 ) {
+    let th = theme();
+    let (INK, DIM, WHITE, PINK) = (th.on_selection, th.text_dim, th.text, th.accent);
     let ink = if picked {
         INK
     } else if dim {
         DIM
     } else {
         WHITE
+    };
+    let arrow = if picked {
+        INK
+    } else if dim {
+        DIM
+    } else {
+        th.arrow
     };
     let chevron_h = geo.s(17.0);
     match control {
@@ -626,14 +894,14 @@ fn draw_control(
             let track = if on {
                 PINK
             } else if picked {
-                (0xB9, 0xA6, 0xBE)
+                th.switch_off_picked
             } else {
-                (0x8F, 0x7B, 0x96)
+                th.switch_off
             };
             c.capsule(x, mid - ht / 2.0, wd, ht, track);
             let r = ht / 2.0 - geo.s(3.0);
             let cx = if on { x + wd - ht / 2.0 } else { x + ht / 2.0 };
-            c.disc(cx, mid, r, IVORY);
+            c.disc(cx, mid, r, th.knob);
             c.text_right(
                 geo.x(855.0),
                 mid,
@@ -657,8 +925,8 @@ fn draw_control(
             let shown = c.fitted(value, font, room);
             c.text_right(end, mid, &shown, font, ink);
             if values.len() > 1 {
-                c.chevron(left, mid, chevron_h, false, ink);
-                c.chevron(right, mid, chevron_h, true, ink);
+                c.chevron(left, mid, chevron_h, false, arrow);
+                c.chevron(right, mid, chevron_h, true, arrow);
             }
         }
     }
@@ -666,6 +934,7 @@ fn draw_control(
 
 /// A button's word and its key at the foot, ending at `right`. Where it begins.
 #[allow(clippy::too_many_arguments)]
+#[allow(non_snake_case)] // theme colour locals keep the palette names
 fn foot_button(
     c: &mut Canvas,
     geo: Geo,
@@ -676,6 +945,7 @@ fn foot_button(
     pad: bool,
     px: u32,
 ) -> f32 {
+    let WHITE = theme().text;
     let r = geo.s(17.0) * geo.text;
     let gap = geo.s(14.0) * geo.text;
     let key_font = (HEAD_FACE, geo.px(19.0), 400);
@@ -723,11 +993,28 @@ fn foot_button(
 }
 
 /// The picture of `v` for an output `w` x `h`.
+#[allow(non_snake_case)] // theme colour locals keep the palette names
 fn paint(v: &View, w: u32, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
     if w < 64 || h < 36 {
         return None;
     }
     let mut c = Canvas::new(w, h, v.chinese)?;
+    let th = theme();
+    let (PLUM_TL, PLUM_TR, PLUM_BL, PLUM_BR) = (
+        th.background[0],
+        th.background[1],
+        th.background[2],
+        th.background[3],
+    );
+    let (WHITE, INK, DIM, PINK, RED_ACCENT, IVORY, LILAC) = (
+        th.text,
+        th.on_selection,
+        th.text_dim,
+        th.accent,
+        th.alert,
+        th.selection[0],
+        th.selection[1],
+    );
     let k = (w as f32 / 1920.0).min(h as f32 / 1080.0);
     let geo = Geo {
         k,
@@ -737,7 +1024,10 @@ fn paint(v: &View, w: u32, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
     };
     // The background: the plum gradient (darkest bottom left, lightest top right), see-through.
     {
-        let alpha = (255.0 * (1.0 - f32::from(v.see) / 100.0)).round() as u8;
+        // Never 0: `finish` reads alpha 0 as "GDI left it" and makes the
+        // pixel solid, which would turn a fully clear background opaque.
+        // 1/255 is see-through for all intents.
+        let alpha = ((255.0 * (1.0 - f32::from(v.see) / 100.0)).round() as u8).max(1);
         let (fw, fh) = ((w.max(2) - 1) as f32, (h.max(2) - 1) as f32);
         let px = c.px();
         for y in 0..h as usize {
@@ -817,7 +1107,7 @@ fn paint(v: &View, w: u32, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
         // Both sides lean as "/": the bottom further left than the top.
         c.shape(
             (x0 - s, ty0, x1 + s, ty1),
-            WHITE,
+            if active { th.tab_active } else { th.tab },
             if active { 1.0 } else { 0.16 },
             !active,
             |px, py| {
@@ -830,7 +1120,15 @@ fn paint(v: &View, w: u32, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
         );
         if active {
             let inset = geo.s(16.0).max(s * 0.6);
-            c.rect(x0 + inset, ty1 - geo.s(5.0), x1 - inset, ty1 - geo.s(2.0), RED_ACCENT, 1.0, true);
+            c.rect(
+                x0 + inset,
+                ty1 - geo.s(5.0),
+                x1 - inset,
+                ty1 - geo.s(2.0),
+                RED_ACCENT,
+                1.0,
+                true,
+            );
         }
         let tw = c.width(name, tab_font);
         c.text(
@@ -838,7 +1136,11 @@ fn paint(v: &View, w: u32, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
             tmid,
             name,
             tab_font,
-            if active { INK } else { WHITE },
+            if active {
+                th.tab_active_text
+            } else {
+                th.tab_text
+            },
         );
     }
     // Past the ends: the ground again; just inside an end with more hidden past it, a fade to it.
@@ -880,15 +1182,16 @@ fn paint(v: &View, w: u32, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
             tmid - bh / 2.0,
             kx + bw / 2.0,
             tmid + bh / 2.0,
-            WHITE,
+            th.tab_active,
             1.0,
             true,
         );
-        c.text(kx - kw / 2.0, tmid, kname, kf, INK);
+        c.text(kx - kw / 2.0, tmid, kname, kf, th.tab_active_text);
     }
 
     // The list: rows always 68 high (the list scrolls), a heading 68 high with 30 before it.
-    let (top, bottom): (f32, f32) = (171.0, 850.0);
+    // The foot is far enough below for ten rows plus the counter under them.
+    let (top, bottom): (f32, f32) = (171.0, 918.0);
     let mut ys: Vec<(f32, f32)> = Vec::with_capacity(v.lines.len());
     let mut y = top;
     for (i, l) in v.lines.iter().enumerate() {
@@ -1013,7 +1316,7 @@ fn paint(v: &View, w: u32, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
     }
     // Where the row picked is in the list, under it at the left: "17 / 24".
     if counter.0 > 0 {
-        let (cf, cy) = ((BODY_FACE, geo.px(23.0), 400), geo.y(879.0));
+        let (cf, cy) = ((BODY_FACE, geo.px(23.0), 400), geo.y(947.0));
         let here = counter.0.to_string();
         let rest = format!("  /  {}", counter.1);
         c.text(geo.x(lx0), cy, &here, cf, WHITE);
@@ -1027,7 +1330,7 @@ fn paint(v: &View, w: u32, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
         let shown = (bottom - top) / total;
         let t0 = top + (bottom - top) * (scroll / total);
         let t1 = (t0 + (bottom - top) * shown).min(bottom);
-        c.rect(bx0, geo.y(t0), bx1, geo.y(t1), RED_ACCENT, 1.0, true);
+        c.rect(bx0, geo.y(t0), bx1, geo.y(t1), th.scrollbar, 1.0, true);
     }
 
     // The help on the right: the title level with the first heading, a pink line under it,
@@ -1089,7 +1392,7 @@ fn paint(v: &View, w: u32, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
                 geo.y(hy),
                 o,
                 if *current { help_strong } else { help_font },
-                if *current { IVORY } else { WHITE },
+                if *current { th.current } else { WHITE },
             );
             hy += 38.0;
         }
@@ -1118,7 +1421,13 @@ fn paint(v: &View, w: u32, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
     let foot_mid = geo.y(1036.0);
     let foot_px = geo.px(30.0);
     let mut right = geo.x(1884.0);
-    for (word, key) in v.words.buttons.iter().rev().filter(|(word, _)| !word.is_empty()) {
+    for (word, key) in v
+        .words
+        .buttons
+        .iter()
+        .rev()
+        .filter(|(word, _)| !word.is_empty())
+    {
         right = foot_button(&mut c, geo, right, foot_mid, word, *key, v.pad, foot_px);
         right -= geo.s(36.0);
     }
@@ -1136,7 +1445,7 @@ fn paint(v: &View, w: u32, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
 
     // Reset the tab? Over all of it.
     if v.ask_reset {
-        c.rect(0.0, 0.0, w as f32, h as f32, (0x72, 0x3A, 0x60), 1.0, true);
+        c.rect(0.0, 0.0, w as f32, h as f32, th.reset_background, 1.0, true);
         let big = (HEAD_FACE, geo.px(80.0), 400);
         let mut yy = 448.0;
         for l in c.wrap(&v.words.reset_title, big, geo.s(900.0)) {
@@ -1150,7 +1459,7 @@ fn paint(v: &View, w: u32, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
             geo.x(1130.0),
             geo.y(ly) + geo.s(2.0).max(1.0),
             PINK,
-            mix_rgb(PINK, (0x72, 0x3A, 0x60), 0.8),
+            mix_rgb(PINK, th.reset_background, 0.8),
         );
         let mut ty = ly + 45.0;
         for l in c.wrap(&v.words.reset_text, help_font, geo.s(620.0)) {
@@ -1270,6 +1579,25 @@ mod tests {
         }
         std::fs::write(path, ppm).unwrap();
     }
+
+    #[test]
+    fn see_row_cycles_and_maps_to_percent() {
+        // Relative assertions: SEE is global state.
+        let before = see_index();
+        assert_eq!(
+            step_see(false, false),
+            SEE_NAMES[(before + 1) % SEE_NAMES.len()]
+        );
+        assert_eq!(see_percent(), SEE_PERCENTS[see_index()]);
+        assert_eq!(step_see(true, false), SEE_NAMES[before]);
+        assert_eq!(step_see(false, true), "Default");
+        assert_eq!(see_percent(), 0);
+        assert!(set_see("Clear"));
+        assert_eq!(see_percent(), 100);
+        assert!(set_see("50"));
+        assert_eq!(see_index(), 1);
+        assert!(!set_see("bogus"));
+    }
 }
 
 #[cfg(test)]
@@ -1311,8 +1639,9 @@ mod oceandrive_tests {
         let (w, h, pixels) = paint(&view, 640, 360).expect("GDI opaque menu");
         assert_eq!((w, h, pixels.len()), (640, 360, 640 * 360));
         assert!(pixels.iter().all(|p| p[3] == 255));
-        assert_eq!(PINK, (255, 82, 142));
-        let red = [RED_ACCENT.0, RED_ACCENT.1, RED_ACCENT.2, 255];
+        let th = theme();
+        assert_eq!(th.accent, (255, 82, 142));
+        let red = [th.alert.0, th.alert.1, th.alert.2, 255];
         let red_in = |y0: usize, y1: usize| pixels[y0 * w as usize..y1 * w as usize].contains(&red);
         assert!(red_in(0, 90), "active tab underline");
         assert!(red_in(90, h as usize), "selected row stripe");
@@ -1321,6 +1650,9 @@ mod oceandrive_tests {
         let mut long = view.clone();
         long.lines.extend((0..24).map(|_| view.lines[1].clone()));
         let (_, _, scroll_pixels) = paint(&long, w, h).expect("scrollable GDI menu");
-        assert!((90..280).any(|y| scroll_pixels[y * w as usize + 327] == red), "red scrollbar thumb");
+        assert!(
+            (90..280).any(|y| scroll_pixels[y * w as usize + 327] == red),
+            "red scrollbar thumb"
+        );
     }
 }
