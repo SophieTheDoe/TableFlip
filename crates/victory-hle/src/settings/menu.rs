@@ -271,15 +271,18 @@ fn tabs(s: &State) -> Vec<Tab> {
 
 /// The options of tab `page`, by index into the state's: not one given
 /// at the launch alone — plus, on the Display tab, the look's own rows
-/// (Background transparency, Theme, Menu style) when the painted look is
-/// allowed at all.
+/// when the painted look is allowed at all. Background transparency and
+/// Theme paint the painted look only, so they show only while it is
+/// active; Menu style stays in both looks — it is the way back.
 fn on_page(s: &State, page: usize) -> Vec<usize> {
     let ts = tabs(s);
     let mut items = ts.get(page).map_or_else(Vec::new, |t| t.items.clone());
     if painted_enabled() && ts.get(page).is_some_and(|t| t.name == "Display") {
-        items.push(SEE_ITEM);
-        if super::lookpaint::theme_names().len() > 1 {
-            items.push(THEME_ITEM);
+        if super::lookpaint::painted() {
+            items.push(SEE_ITEM);
+            if super::lookpaint::theme_names().len() > 1 {
+                items.push(THEME_ITEM);
+            }
         }
         items.push(STYLE_ITEM);
     }
